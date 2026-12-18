@@ -1,0 +1,7 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+body {
+  background-color: #fafafa;
+  color: #18181b;
+}
