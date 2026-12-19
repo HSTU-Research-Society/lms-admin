@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { MarkdownKatexPreview } from "@/components/MarkdownKatexPreview";
@@ -30,6 +30,7 @@ interface Lesson {
 interface Enrollment {
   id: number;
   email: string;
+  user_id: string | null;
   enrolled_at: string;
 }
 
@@ -38,10 +39,23 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const courseId = Number(id);
   const supabase = createClient();
 
+  // Course metadata state
   const [courseTitle, setCourseTitle] = useState("");
+  const [courseSlug, setCourseSlug] = useState("");
+  const [courseImageUrl, setCourseImageUrl] = useState("");
+  const [courseCategory, setCourseCategory] = useState("");
+  const [courseLevel, setCourseLevel] = useState("Foundational");
+  const [courseInstructor, setCourseInstructor] = useState("");
+  const [courseDuration, setCourseDuration] = useState("");
+  const [courseDescription, setCourseDescription] = useState("");
+  const [courseDetails, setCourseDetails] = useState("");
+  const [savingMeta, setSavingMeta] = useState(false);
+  const [metaSavedMsg, setMetaSavedMsg] = useState<string | null>(null);
+
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
 
+  // Lesson form state
   const [editingLessonId, setEditingLessonId] = useState<number | null>(null);
   const [sectionTitle, setSectionTitle] = useState("Module 1");
   const [title, setTitle] = useState("");
@@ -49,11 +63,15 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const [primaryValue, setPrimaryValue] = useState("");
   const [secondaryValue, setSecondaryValue] = useState("");
 
-  const [inviteText, setInviteText] = useState("");
+  // Email checklist allowlist state
+  const [newEmailInput, setNewEmailInput] = useState("");
+  const [emailSearch, setEmailSearch] = useState("");
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   async function loadAll() {
     const [{ data: course }, { data: lessonRows }, { data: enrollRows }] = await Promise.all([
-      supabase.from("courses").select("title").eq("id", courseId).single(),
+      supabase.from("courses").select("*").eq("id", courseId).single(),
       supabase
         .from("lessons")
         .select("*")
@@ -61,19 +79,65 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
         .order("order_index", { ascending: true }),
       supabase
         .from("enrollments")
-        .select("id, email, enrolled_at")
+        .select("id, email, user_id, enrolled_at")
         .eq("course_id", courseId)
         .order("enrolled_at", { ascending: false })
     ]);
 
-    setCourseTitle(course?.title ?? "Course");
+    if (course) {
+      setCourseTitle(course.title ?? "");
+      setCourseSlug(course.slug ?? "");
+      setCourseImageUrl(course.image_url ?? "");
+      setCourseCategory(course.category ?? "");
+      setCourseLevel(course.level ?? "Foundational");
+      setCourseInstructor(course.instructor ?? "");
+      setCourseDuration(course.duration ?? "");
+      setCourseDescription(course.description ?? "");
+      setCourseDetails(course.details ?? "");
+    }
     setLessons((lessonRows as Lesson[]) ?? []);
-    setEnrollments((enrollRows as Enrollment[]) ?? []);
+    const list = (enrollRows as Enrollment[]) ?? [];
+    setEnrollments(list);
+    setSelectedIds((prev) => {
+      const validIds = new Set(list.map((e) => e.id));
+      const next = new Set<number>();
+      prev.forEach((pid) => {
+        if (validIds.has(pid)) next.add(pid);
+      });
+      return next;
+    });
   }
 
   useEffect(() => {
     void loadAll();
   }, [courseId]);
+
+  async function saveCourseMetadata(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingMeta(true);
+    setMetaSavedMsg(null);
+    const { error } = await supabase
+      .from("courses")
+      .update({
+        title: courseTitle.trim(),
+        image_url: courseImageUrl.trim(),
+        category: courseCategory.trim(),
+        level: courseLevel.trim() || "Foundational",
+        instructor: courseInstructor.trim(),
+        duration: courseDuration.trim(),
+        description: courseDescription.trim(),
+        details: courseDetails.trim()
+      })
+      .eq("id", courseId);
+
+    setSavingMeta(false);
+    if (error) {
+      alert(error.message);
+    } else {
+      setMetaSavedMsg("Saved!");
+      setTimeout(() => setMetaSavedMsg(null), 2500);
+    }
+  }
 
   function resetForm() {
     setEditingLessonId(null);
@@ -104,7 +168,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
       setPrimaryValue(lesson.content.iframeUrl ?? "");
       setSecondaryValue(lesson.content.instructions ?? "");
     }
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    document.getElementById("lesson-editor")?.scrollIntoView({ behavior: "smooth" });
   }
 
   async function saveLesson(e: React.FormEvent) {
@@ -179,32 +243,121 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
     void loadAll();
   }
 
-  async function addInvites(e: React.FormEvent) {
-    e.preventDefault();
-    const emails = inviteText
-      .split(/[\n,;]+/)
-      .map((s) => s.trim().toLowerCase())
-      .filter((s) => s.includes("@"));
+  // ==================== INTERACTIVE EMAIL CHECKLIST LOGIC ====================
+  const filteredEnrollments = useMemo(() => {
+    const q = emailSearch.trim().toLowerCase();
+    if (!q) return enrollments;
+    return enrollments.filter((e) => e.email.toLowerCase().includes(q));
+  }, [enrollments, emailSearch]);
 
+  const allFilteredSelected =
+    filteredEnrollments.length > 0 &&
+    filteredEnrollments.every((e) => selectedIds.has(e.id));
+
+  function toggleOne(idToToggle: number) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(idToToggle)) next.delete(idToToggle);
+      else next.add(idToToggle);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    if (allFilteredSelected) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        filteredEnrollments.forEach((e) => next.delete(e.id));
+        return next;
+      });
+    } else {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        filteredEnrollments.forEach((e) => next.add(e.id));
+        return next;
+      });
+    }
+  }
+
+  async function addEmails(e: React.FormEvent) {
+    e.preventDefault();
+    const emails = Array.from(
+      new Set(
+        newEmailInput
+          .split(/[\n,;\s]+/)
+          .map((s) => s.trim().toLowerCase())
+          .filter((s) => s.includes("@"))
+      )
+    );
     if (emails.length === 0) return;
 
+    setBulkBusy(true);
     const rows = emails.map((email) => ({ course_id: courseId, email }));
     const { error } = await supabase
       .from("enrollments")
       .upsert(rows, { onConflict: "course_id,email" });
+    setBulkBusy(false);
 
     if (error) {
       alert(error.message);
       return;
     }
 
-    setInviteText("");
+    setNewEmailInput("");
     void loadAll();
   }
 
-  async function removeInvite(enrollmentId: number) {
+  async function removeSingleInvite(enrollmentId: number) {
+    setBulkBusy(true);
     await supabase.from("enrollments").delete().eq("id", enrollmentId);
+    setBulkBusy(false);
     void loadAll();
+  }
+
+  async function deleteSelectedInvites() {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    if (!confirm(`Remove ${ids.length} selected email(s) from this course?`)) return;
+
+    setBulkBusy(true);
+    const { error } = await supabase.from("enrollments").delete().in("id", ids);
+    setBulkBusy(false);
+    if (error) {
+      alert(error.message);
+      return;
+    }
+    setSelectedIds(new Set());
+    void loadAll();
+  }
+
+  async function deleteAllInvites() {
+    if (enrollments.length === 0) return;
+    if (
+      !confirm(
+        `Delete ALL ${enrollments.length} enrolled email(s) from "${courseTitle}"? This revokes access for everyone in this course.`
+      )
+    ) {
+      return;
+    }
+
+    setBulkBusy(true);
+    const { error } = await supabase.from("enrollments").delete().eq("course_id", courseId);
+    setBulkBusy(false);
+    if (error) {
+      alert(error.message);
+      return;
+    }
+    setSelectedIds(new Set());
+    void loadAll();
+  }
+
+  function copySelectedEmails() {
+    const list = enrollments
+      .filter((e) => (selectedIds.size > 0 ? selectedIds.has(e.id) : true))
+      .map((e) => e.email)
+      .join("\n");
+    void navigator.clipboard.writeText(list);
+    alert(`Copied ${selectedIds.size > 0 ? selectedIds.size : enrollments.length} email(s).`);
   }
 
   const previewVideoUrl = type === "video" ? normalizeVideoUrl(primaryValue) : "";
@@ -216,13 +369,139 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
         <Link href="/" className="text-xs text-zinc-500 hover:underline">
           ← All courses
         </Link>
-        <h1 className="mt-1 text-2xl font-semibold text-zinc-900">{courseTitle}</h1>
+        <h1 className="mt-1 text-2xl font-semibold text-zinc-900">{courseTitle || "Course"}</h1>
+        {courseSlug && <p className="text-xs text-zinc-500">/{courseSlug}</p>}
       </div>
 
-      {/* Add / Edit Lesson */}
+      {/* COURSE HEADER IMAGE, DETAILS & METADATA EDITOR */}
       <form
+        onSubmit={saveCourseMetadata}
+        className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold text-zinc-900">
+            Course Header Image, Details &amp; Metadata
+          </h2>
+          {metaSavedMsg && (
+            <span className="text-xs font-medium text-emerald-700">{metaSavedMsg}</span>
+          )}
+        </div>
+
+        {courseImageUrl.trim() && (
+          <div className="overflow-hidden rounded-lg border border-zinc-200 bg-zinc-950">
+            <img
+              src={courseImageUrl.trim()}
+              alt="Course header preview"
+              className="h-44 w-full object-cover"
+            />
+          </div>
+        )}
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-600">Course Title</label>
+            <input
+              required
+              value={courseTitle}
+              onChange={(e) => setCourseTitle(e.target.value)}
+              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-600">
+              Header / Card Image URL
+            </label>
+            <input
+              type="url"
+              value={courseImageUrl}
+              onChange={(e) => setCourseImageUrl(e.target.value)}
+              placeholder="https://..."
+              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-600">Category</label>
+            <input
+              value={courseCategory}
+              onChange={(e) => setCourseCategory(e.target.value)}
+              placeholder="e.g. Research Methods"
+              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-600">Level</label>
+            <select
+              value={courseLevel}
+              onChange={(e) => setCourseLevel(e.target.value)}
+              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            >
+              <option value="Foundational">Foundational</option>
+              <option value="Intermediate">Intermediate</option>
+              <option value="Advanced">Advanced</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-600">Lead Mentor</label>
+            <input
+              value={courseInstructor}
+              onChange={(e) => setCourseInstructor(e.target.value)}
+              placeholder="Instructor name"
+              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-600">Duration</label>
+            <input
+              value={courseDuration}
+              onChange={(e) => setCourseDuration(e.target.value)}
+              placeholder="e.g. 6 Weeks · Self-paced"
+              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-600">
+            Short Summary (Card &amp; Subtitle)
+          </label>
+          <textarea
+            rows={2}
+            value={courseDescription}
+            onChange={(e) => setCourseDescription(e.target.value)}
+            className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-600">
+            Course Details &amp; Overview (Shown on Course Home Page)
+          </label>
+          <textarea
+            rows={3}
+            value={courseDetails}
+            onChange={(e) => setCourseDetails(e.target.value)}
+            placeholder="Prerequisites, objectives, grading rubric, cohort schedule..."
+            className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={savingMeta}
+          className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+        >
+          {savingMeta ? "Saving..." : "Save Course Info"}
+        </button>
+      </form>
+
+      {/* ADD / EDIT LESSON */}
+      <form
+        id="lesson-editor"
         onSubmit={saveLesson}
-        className="space-y-4 rounded-lg border border-zinc-200 bg-white p-5"
+        className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold text-zinc-900">
@@ -318,8 +597,8 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
               className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
             />
             <p className="text-xs text-zinc-500">
-              No Apps Script setup needed per quiz—just keep the Form inside your shared{" "}
-              <strong>LMS Quizzes</strong> folder with Quiz mode &amp; Verified email enabled.
+              Keep the Form inside your shared <strong>LMS Quizzes</strong> folder with Quiz mode
+              &amp; Verified email enabled.
             </p>
             {previewForm?.formUrl && (
               <p className="text-xs text-zinc-500">
@@ -355,8 +634,8 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
         </button>
       </form>
 
-      {/* Existing Lessons with Reorder & Edit */}
-      <div className="divide-y divide-zinc-200 overflow-hidden rounded-lg border border-zinc-200 bg-white">
+      {/* EXISTING LESSONS */}
+      <div className="divide-y divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-white">
         {lessons.map((l, idx) => (
           <div key={l.id} className="flex items-center justify-between px-4 py-3 text-sm">
             <div>
@@ -397,39 +676,148 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
         )}
       </div>
 
-      {/* Invite-Only Email Allowlist */}
-      <div className="space-y-4 rounded-lg border border-zinc-200 bg-white p-5">
-        <h2 className="text-base font-semibold text-zinc-900">
-          Invite-Only Allowlist ({enrollments.length} students)
-        </h2>
-        <form onSubmit={addInvites} className="space-y-2">
-          <textarea
-            rows={3}
-            value={inviteText}
-            onChange={(e) => setInviteText(e.target.value)}
-            placeholder="Paste student Google emails (one per line or comma-separated)..."
-            className="w-full rounded-md border border-zinc-300 p-3 text-sm"
+      {/* INTERACTIVE EMAIL CHECKLIST ALLOWLIST */}
+      <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-900">
+              Student Allowlist Checklist ({enrollments.length})
+            </h2>
+            <p className="text-xs text-zinc-500">
+              Add one or more emails, select individually or all at once, and manage access cleanly.
+            </p>
+          </div>
+          {enrollments.length > 0 && (
+            <button
+              type="button"
+              onClick={copySelectedEmails}
+              className="rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+            >
+              {selectedIds.size > 0
+                ? `Copy Selected (${selectedIds.size})`
+                : "Copy All Emails"}
+            </button>
+          )}
+        </div>
+
+        {/* Add Email(s) Bar */}
+        <form onSubmit={addEmails} className="flex flex-col gap-2 sm:flex-row">
+          <input
+            value={newEmailInput}
+            onChange={(e) => setNewEmailInput(e.target.value)}
+            placeholder="Add email (or paste multiple separated by commas/spaces)..."
+            className="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm"
           />
           <button
             type="submit"
-            className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
+            disabled={bulkBusy}
+            className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
           >
-            Add Invited Emails
+            + Add to Checklist
           </button>
         </form>
 
-        <div className="divide-y divide-zinc-100 border-t border-zinc-100 pt-2 text-sm">
-          {enrollments.map((en) => (
-            <div key={en.id} className="flex items-center justify-between py-2">
-              <span className="text-zinc-800">{en.email}</span>
-              <button
-                onClick={() => removeInvite(en.id)}
-                className="text-xs text-red-600 hover:underline"
+        {/* Checklist Bulk Action Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5">
+          <div className="flex items-center gap-3">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-800">
+              <input
+                type="checkbox"
+                checked={allFilteredSelected}
+                onChange={toggleSelectAll}
+                disabled={filteredEnrollments.length === 0}
+                className="h-4 w-4 rounded border-zinc-300 accent-zinc-900"
+              />
+              <span>
+                Select All ({selectedIds.size}/{enrollments.length})
+              </span>
+            </label>
+
+            <input
+              value={emailSearch}
+              onChange={(e) => setEmailSearch(e.target.value)}
+              placeholder="Filter emails..."
+              className="rounded border border-zinc-300 bg-white px-2.5 py-1 text-xs"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={deleteSelectedInvites}
+              disabled={selectedIds.size === 0 || bulkBusy}
+              className="rounded-md border border-red-200 bg-white px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40"
+            >
+              Delete Selected ({selectedIds.size})
+            </button>
+            <button
+              type="button"
+              onClick={deleteAllInvites}
+              disabled={enrollments.length === 0 || bulkBusy}
+              className="rounded-md bg-red-600 px-3 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-40"
+            >
+              Delete All
+            </button>
+          </div>
+        </div>
+
+        {/* Checklist Rows */}
+        <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200 text-sm">
+          {filteredEnrollments.map((en) => {
+            const checked = selectedIds.has(en.id);
+            return (
+              <div
+                key={en.id}
+                className={`flex items-center justify-between gap-3 px-3.5 py-2.5 ${
+                  checked ? "bg-zinc-50" : "bg-white"
+                }`}
               >
-                Revoke
-              </button>
-            </div>
-          ))}
+                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleOne(en.id)}
+                    className="h-4 w-4 shrink-0 rounded border-zinc-300 accent-zinc-900"
+                  />
+                  <span className="truncate font-medium text-zinc-800">{en.email}</span>
+                  {en.user_id ? (
+                    <Link
+                      href={`/students/${en.user_id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:underline"
+                    >
+                      Joined · View Student →
+                    </Link>
+                  ) : (
+                    <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] text-zinc-500">
+                      Pending
+                    </span>
+                  )}
+                </label>
+
+                <div className="flex shrink-0 items-center gap-3">
+                  <span className="hidden text-xs text-zinc-400 sm:inline">
+                    {new Date(en.enrolled_at).toLocaleDateString()}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeSingleInvite(en.id)}
+                    disabled={bulkBusy}
+                    className="text-xs text-red-600 hover:underline disabled:opacity-40"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {filteredEnrollments.length === 0 && (
+            <p className="px-4 py-6 text-center text-xs text-zinc-500">
+              {enrollments.length === 0
+                ? "No students invited yet. Add an email above."
+                : "No emails match your filter."}
+            </p>
+          )}
         </div>
       </div>
     </div>

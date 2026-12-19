@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
 export function AdminNav({ email }: { email: string | null }) {
+  const pathname = usePathname();
   const supabase = createClient();
 
   async function signIn() {
@@ -18,21 +20,36 @@ export function AdminNav({ email }: { email: string | null }) {
     window.location.href = "/";
   }
 
+  const navLink = (href: string, label: string, matchPrefix?: string) => {
+    const active = matchPrefix
+      ? pathname === href || pathname.startsWith(matchPrefix)
+      : pathname === href;
+    return (
+      <Link
+        href={href}
+        className={
+          active
+            ? "font-semibold text-zinc-900 underline underline-offset-4"
+            : "text-zinc-600 transition hover:text-zinc-900"
+        }
+      >
+        {label}
+      </Link>
+    );
+  };
+
   return (
-    <header className="border-b border-zinc-200 bg-white">
-      <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
+    <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white">
+      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
         <div className="flex items-center gap-6">
-          <Link href="/" className="text-base font-semibold text-zinc-900">
-            LMS Admin
+          <Link href="/" className="text-base font-semibold tracking-tight text-zinc-900">
+            HSTURS LMS Admin
           </Link>
           {email && (
-            <nav className="flex items-center gap-4 text-sm text-zinc-600">
-              <Link href="/" className="hover:text-zinc-900">
-                Courses
-              </Link>
-              <Link href="/progress" className="hover:text-zinc-900">
-                Student Progress & Grading
-              </Link>
+            <nav className="flex items-center gap-5 text-sm">
+              {navLink("/", "Courses", "/courses")}
+              {navLink("/students", "Students", "/students")}
+              {navLink("/progress", "Progress & Grading")}
             </nav>
           )}
         </div>
@@ -41,14 +58,14 @@ export function AdminNav({ email }: { email: string | null }) {
           {email ? (
             <button
               onClick={signOut}
-              className="rounded-md border border-zinc-300 px-3 py-1.5 text-zinc-700 hover:bg-zinc-50"
+              className="rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
             >
               Sign out ({email})
             </button>
           ) : (
             <button
               onClick={signIn}
-              className="rounded-md bg-zinc-900 px-3 py-1.5 font-medium text-white hover:bg-zinc-800"
+              className="rounded-md bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
             >
               Admin Sign In
             </button>
