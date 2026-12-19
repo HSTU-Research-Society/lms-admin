@@ -4,6 +4,12 @@ import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { MarkdownKatexPreview } from "@/components/MarkdownKatexPreview";
+import { CheckpointBuilder, type CheckpointDraft } from "@/components/CheckpointBuilder";
+import {
+  PeerReviewBuilder,
+  DEFAULT_PEER_REVIEW_CONFIG,
+  type PeerReviewConfigDraft
+} from "@/components/PeerReviewBuilder";
 import { normalizeGoogleFormUrl, normalizeVideoUrl } from "@/lib/embed";
 
 type LessonType = "video" | "reading" | "quiz" | "assignment" | "interactive" | "live";
@@ -29,6 +35,8 @@ interface Lesson {
   title: string;
   type: LessonType;
   content: LessonContent;
+  checkpoints?: CheckpointDraft[] | null;
+  peer_review_config?: PeerReviewConfigDraft | null;
 }
 
 interface Enrollment {
@@ -87,6 +95,11 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const [liveDurationMinutes, setLiveDurationMinutes] = useState(60);
   const [liveMeetUrl, setLiveMeetUrl] = useState("");
   const [liveCheckInCode, setLiveCheckInCode] = useState("");
+  // Oppia-style checkpoints & ORA peer review config
+  const [checkpoints, setCheckpoints] = useState<CheckpointDraft[]>([]);
+  const [peerReviewConfig, setPeerReviewConfig] = useState<PeerReviewConfigDraft>(
+    DEFAULT_PEER_REVIEW_CONFIG
+  );
 
   // Email checklist allowlist state
   const [newEmailInput, setNewEmailInput] = useState("");
@@ -246,6 +259,8 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
     setLiveDurationMinutes(60);
     setLiveMeetUrl("");
     setLiveCheckInCode("");
+    setCheckpoints([]);
+    setPeerReviewConfig(DEFAULT_PEER_REVIEW_CONFIG);
   }
 
   function toDateTimeLocal(iso?: string): string {
@@ -284,6 +299,12 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
       setLiveCheckInCode(lesson.content.checkInCode ?? "");
       setSecondaryValue(lesson.content.notes ?? "");
     }
+    setCheckpoints(Array.isArray(lesson.checkpoints) ? lesson.checkpoints : []);
+    setPeerReviewConfig(
+      lesson.peer_review_config?.rubric
+        ? lesson.peer_review_config
+        : DEFAULT_PEER_REVIEW_CONFIG
+    );
     document.getElementById("lesson-editor")?.scrollIntoView({ behavior: "smooth" });
   }
 
@@ -313,6 +334,24 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
       };
     }
 
+    const cleanCheckpoints = checkpoints
+      .filter((cp) => cp.prompt.trim().length > 0)
+      .map((cp) => ({
+        ...cp,
+        prompt: cp.prompt.trim(),
+        options: cp.options.filter((o) => o.text.trim().length > 0)
+      }))
+      .filter((cp) => cp.options.length >= 2);
+
+    const cleanPeerReview =
+      type === "assignment" && peerReviewConfig.enabled
+        ? {
+            enabled: true,
+            requiredReviews: Math.max(1, Number(peerReviewConfig.requiredReviews) || 2),
+            rubric: peerReviewConfig.rubric.filter((r) => r.criterion.trim().length > 0)
+          }
+        : null;
+
     if (editingLessonId) {
       const { error } = await supabase
         .from("lessons")
@@ -320,7 +359,9 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
           section_title: sectionTitle.trim() || "Module 1",
           title: title.trim(),
           type,
-          content
+          content,
+          checkpoints: cleanCheckpoints,
+          peer_review_config: cleanPeerReview
         })
         .eq("id", editingLessonId);
 
@@ -335,7 +376,9 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
         order_index: lessons.length + 1,
         title: title.trim(),
         type,
-        content
+        content,
+        checkpoints: cleanCheckpoints,
+        peer_review_config: cleanPeerReview
       });
 
       if (error) {
@@ -902,6 +945,12 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
             />
           </div>
         )}
+
+        {type === "assignment" && (
+          <PeerReviewBuilder config={peerReviewConfig} onChange={setPeerReviewConfig} />
+        )}
+
+        <CheckpointBuilder checkpoints={checkpoints} onChange={setCheckpoints} />
 
         <button
           type="submit"

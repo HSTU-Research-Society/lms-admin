@@ -61,6 +61,7 @@ export function AdminNav({
               {navLink("/", "Courses", "/courses")}
               {navLink("/students", "Students", "/students")}
               {navLink("/progress", "Progress & Grading")}
+              {navLink("/peer-reviews", "Peer Reviews")}
               {navLink("/telemetry", "Drop-Off Telemetry")}
               {role === "admin" && navLink("/support", "Support Editor")}
             </nav>
