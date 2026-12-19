@@ -10,6 +10,11 @@ import {
   DEFAULT_PEER_REVIEW_CONFIG,
   type PeerReviewConfigDraft
 } from "@/components/PeerReviewBuilder";
+import {
+  CodeLabBuilder,
+  DEFAULT_CODE_LAB,
+  type CodeLabDraft
+} from "@/components/CodeLabBuilder";
 import { normalizeGoogleFormUrl, normalizeVideoUrl } from "@/lib/embed";
 
 type LessonType = "video" | "reading" | "quiz" | "assignment" | "interactive" | "live";
@@ -37,6 +42,7 @@ interface Lesson {
   content: LessonContent;
   checkpoints?: CheckpointDraft[] | null;
   peer_review_config?: PeerReviewConfigDraft | null;
+  code_lab?: CodeLabDraft | null;
 }
 
 interface Enrollment {
@@ -95,11 +101,12 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const [liveDurationMinutes, setLiveDurationMinutes] = useState(60);
   const [liveMeetUrl, setLiveMeetUrl] = useState("");
   const [liveCheckInCode, setLiveCheckInCode] = useState("");
-  // Oppia-style checkpoints & ORA peer review config
+  // Oppia-style checkpoints, ORA peer review & WASM code lab config
   const [checkpoints, setCheckpoints] = useState<CheckpointDraft[]>([]);
   const [peerReviewConfig, setPeerReviewConfig] = useState<PeerReviewConfigDraft>(
     DEFAULT_PEER_REVIEW_CONFIG
   );
+  const [codeLab, setCodeLab] = useState<CodeLabDraft>(DEFAULT_CODE_LAB);
 
   // Email checklist allowlist state
   const [newEmailInput, setNewEmailInput] = useState("");
@@ -261,6 +268,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
     setLiveCheckInCode("");
     setCheckpoints([]);
     setPeerReviewConfig(DEFAULT_PEER_REVIEW_CONFIG);
+    setCodeLab(DEFAULT_CODE_LAB);
   }
 
   function toDateTimeLocal(iso?: string): string {
@@ -305,6 +313,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
         ? lesson.peer_review_config
         : DEFAULT_PEER_REVIEW_CONFIG
     );
+    setCodeLab(lesson.code_lab?.enabled ? lesson.code_lab : DEFAULT_CODE_LAB);
     document.getElementById("lesson-editor")?.scrollIntoView({ behavior: "smooth" });
   }
 
@@ -352,6 +361,17 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
           }
         : null;
 
+    const cleanCodeLab = codeLab.enabled
+      ? {
+          enabled: true,
+          language: codeLab.language,
+          title: codeLab.title.trim(),
+          instructions: codeLab.instructions.trim(),
+          starterCode: codeLab.starterCode,
+          hiddenTests: codeLab.hiddenTests
+        }
+      : null;
+
     if (editingLessonId) {
       const { error } = await supabase
         .from("lessons")
@@ -361,7 +381,8 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
           type,
           content,
           checkpoints: cleanCheckpoints,
-          peer_review_config: cleanPeerReview
+          peer_review_config: cleanPeerReview,
+          code_lab: cleanCodeLab
         })
         .eq("id", editingLessonId);
 
@@ -378,7 +399,8 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
         type,
         content,
         checkpoints: cleanCheckpoints,
-        peer_review_config: cleanPeerReview
+        peer_review_config: cleanPeerReview,
+        code_lab: cleanCodeLab
       });
 
       if (error) {
@@ -949,6 +971,8 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
         {type === "assignment" && (
           <PeerReviewBuilder config={peerReviewConfig} onChange={setPeerReviewConfig} />
         )}
+
+        <CodeLabBuilder lab={codeLab} onChange={setCodeLab} />
 
         <CheckpointBuilder checkpoints={checkpoints} onChange={setCheckpoints} />
 
