@@ -50,6 +50,7 @@ export function AdminNav({ email }: { email: string | null }) {
               {navLink("/", "Courses", "/courses")}
               {navLink("/students", "Students", "/students")}
               {navLink("/progress", "Progress & Grading")}
+              {navLink("/support", "Support Editor")}
             </nav>
           )}
         </div>
