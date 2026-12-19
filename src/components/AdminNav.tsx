@@ -4,7 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-export function AdminNav({ email }: { email: string | null }) {
+export function AdminNav({
+  email,
+  role
+}: {
+  email: string | null;
+  role: "admin" | "instructor" | null;
+}) {
   const pathname = usePathname();
   const supabase = createClient();
 
@@ -42,16 +48,21 @@ export function AdminNav({ email }: { email: string | null }) {
     <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
         <div className="flex items-center gap-6">
-          <Link href="/" className="text-base font-semibold tracking-tight text-zinc-900">
-            HSTURS LMS Admin
+          <Link href="/" className="flex items-center gap-2 text-base font-semibold tracking-tight text-zinc-900">
+            <span>HSTURS LMS Admin</span>
+            {role === "instructor" && (
+              <span className="rounded bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+                Instructor
+              </span>
+            )}
           </Link>
-          {email && (
+          {email && role && (
             <nav className="flex items-center gap-5 text-sm">
               {navLink("/", "Courses", "/courses")}
               {navLink("/students", "Students", "/students")}
               {navLink("/progress", "Progress & Grading")}
               {navLink("/telemetry", "Drop-Off Telemetry")}
-              {navLink("/support", "Support Editor")}
+              {role === "admin" && navLink("/support", "Support Editor")}
             </nav>
           )}
         </div>
@@ -69,7 +80,7 @@ export function AdminNav({ email }: { email: string | null }) {
               onClick={signIn}
               className="rounded-md bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
             >
-              Admin Sign In
+              Staff Sign In
             </button>
           )}
         </div>

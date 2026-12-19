@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { MarkdownKatexPreview } from "@/components/MarkdownKatexPreview";
 import { normalizeGoogleFormUrl, normalizeVideoUrl } from "@/lib/embed";
 
-type LessonType = "video" | "reading" | "quiz" | "assignment" | "interactive";
+type LessonType = "video" | "reading" | "quiz" | "assignment" | "interactive" | "live";
 
 interface LessonContent {
   videoUrl?: string;
@@ -16,6 +16,10 @@ interface LessonContent {
   formId?: string;
   instructions?: string;
   iframeUrl?: string;
+  startTime?: string;
+  durationMinutes?: number;
+  meetUrl?: string;
+  checkInCode?: string;
 }
 
 interface Lesson {
@@ -34,10 +38,22 @@ interface Enrollment {
   enrolled_at: string;
 }
 
+interface AssignedInstructor {
+  user_id: string;
+  email: string;
+  full_name: string | null;
+}
+
 export default function ManageCoursePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const courseId = Number(id);
   const supabase = createClient();
+
+  // Role & RBAC state
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [assignedInstructors, setAssignedInstructors] = useState<AssignedInstructor[]>([]);
+  const [instructorEmail, setInstructorEmail] = useState("");
+  const [instructorBusy, setInstructorBusy] = useState(false);
 
   // Course metadata state
   const [courseTitle, setCourseTitle] = useState("");
@@ -49,6 +65,9 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const [courseDuration, setCourseDuration] = useState("");
   const [courseDescription, setCourseDescription] = useState("");
   const [courseDetails, setCourseDetails] = useState("");
+  const [enforceOrder, setEnforceOrder] = useState(false);
+  const [prerequisiteCourseId, setPrerequisiteCourseId] = useState<string>("");
+  const [allCourses, setAllCourses] = useState<{ id: number; title: string }[]>([]);
   const [savingMeta, setSavingMeta] = useState(false);
   const [metaSavedMsg, setMetaSavedMsg] = useState<string | null>(null);
 
@@ -63,6 +82,11 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const [type, setType] = useState<LessonType>("reading");
   const [primaryValue, setPrimaryValue] = useState("");
   const [secondaryValue, setSecondaryValue] = useState("");
+  // Live seminar specific fields
+  const [liveStartTime, setLiveStartTime] = useState("");
+  const [liveDurationMinutes, setLiveDurationMinutes] = useState(60);
+  const [liveMeetUrl, setLiveMeetUrl] = useState("");
+  const [liveCheckInCode, setLiveCheckInCode] = useState("");
 
   // Email checklist allowlist state
   const [newEmailInput, setNewEmailInput] = useState("");
@@ -71,22 +95,55 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const [bulkBusy, setBulkBusy] = useState(false);
 
   async function loadAll() {
-    const [{ data: course }, { data: lessonRows }, { data: enrollRows }, { data: catRows }] =
-      await Promise.all([
-        supabase.from("courses").select("*").eq("id", courseId).single(),
-        supabase
-          .from("lessons")
-          .select("*")
-          .eq("course_id", courseId)
-          .order("order_index", { ascending: true }),
-        supabase
-          .from("enrollments")
-          .select("id, email, user_id, enrolled_at")
-          .eq("course_id", courseId)
-          .order("enrolled_at", { ascending: false }),
-        supabase.from("categories").select("id, name").order("name", { ascending: true })
-      ]);
+    const [
+      { data: authData },
+      { data: course },
+      { data: lessonRows },
+      { data: enrollRows },
+      { data: catRows },
+      { data: otherCourses },
+      { data: instRows }
+    ] = await Promise.all([
+      supabase.auth.getUser(),
+      supabase.from("courses").select("*").eq("id", courseId).single(),
+      supabase
+        .from("lessons")
+        .select("*")
+        .eq("course_id", courseId)
+        .order("order_index", { ascending: true }),
+      supabase
+        .from("enrollments")
+        .select("id, email, user_id, enrolled_at")
+        .eq("course_id", courseId)
+        .order("enrolled_at", { ascending: false }),
+      supabase.from("categories").select("id, name").order("name", { ascending: true }),
+      supabase.from("courses").select("id, title").neq("id", courseId).order("title"),
+      supabase
+        .from("course_instructors")
+        .select("user_id, profiles(email, full_name)")
+        .eq("course_id", courseId)
+    ]);
+
+    if (authData.user) {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", authData.user.id)
+        .maybeSingle();
+      setIsAdmin(profile?.role === "admin");
+    }
+
     setCategories((catRows as { id: number; name: string }[]) ?? []);
+    setAllCourses((otherCourses as { id: number; title: string }[]) ?? []);
+    setAssignedInstructors(
+      ((instRows as unknown as Array<{ user_id: string; profiles: { email: string; full_name: string | null } | null }>) ?? []).map(
+        (row) => ({
+          user_id: row.user_id,
+          email: row.profiles?.email ?? "Unknown",
+          full_name: row.profiles?.full_name ?? null
+        })
+      )
+    );
 
     if (course) {
       setCourseTitle(course.title ?? "");
@@ -98,6 +155,8 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
       setCourseDuration(course.duration ?? "");
       setCourseDescription(course.description ?? "");
       setCourseDetails(course.details ?? "");
+      setEnforceOrder(Boolean(course.enforce_order));
+      setPrerequisiteCourseId(course.prerequisite_course_id ? String(course.prerequisite_course_id) : "");
     }
     setLessons((lessonRows as Lesson[]) ?? []);
     const list = (enrollRows as Enrollment[]) ?? [];
@@ -116,6 +175,39 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
     void loadAll();
   }, [courseId]);
 
+  async function assignInstructor(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = instructorEmail.trim().toLowerCase();
+    if (!clean) return;
+    setInstructorBusy(true);
+    const { error } = await supabase.rpc("assign_course_instructor", {
+      target_course_id: courseId,
+      target_email: clean
+    });
+    setInstructorBusy(false);
+    if (error) {
+      alert(error.message);
+      return;
+    }
+    setInstructorEmail("");
+    void loadAll();
+  }
+
+  async function removeInstructor(inst: AssignedInstructor) {
+    if (!confirm(`Remove ${inst.email} as instructor for this course?`)) return;
+    setInstructorBusy(true);
+    const { error } = await supabase.rpc("remove_course_instructor", {
+      target_course_id: courseId,
+      target_user_id: inst.user_id
+    });
+    setInstructorBusy(false);
+    if (error) {
+      alert(error.message);
+      return;
+    }
+    void loadAll();
+  }
+
   async function saveCourseMetadata(e: React.FormEvent) {
     e.preventDefault();
     setSavingMeta(true);
@@ -130,7 +222,9 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
         instructor: courseInstructor.trim(),
         duration: courseDuration.trim(),
         description: courseDescription.trim(),
-        details: courseDetails.trim()
+        details: courseDetails.trim(),
+        enforce_order: enforceOrder,
+        prerequisite_course_id: prerequisiteCourseId ? Number(prerequisiteCourseId) : null
       })
       .eq("id", courseId);
 
@@ -148,6 +242,18 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
     setTitle("");
     setPrimaryValue("");
     setSecondaryValue("");
+    setLiveStartTime("");
+    setLiveDurationMinutes(60);
+    setLiveMeetUrl("");
+    setLiveCheckInCode("");
+  }
+
+  function toDateTimeLocal(iso?: string): string {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
   function startEdit(lesson: Lesson) {
@@ -171,6 +277,12 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
     } else if (lesson.type === "interactive") {
       setPrimaryValue(lesson.content.iframeUrl ?? "");
       setSecondaryValue(lesson.content.instructions ?? "");
+    } else if (lesson.type === "live") {
+      setLiveStartTime(toDateTimeLocal(lesson.content.startTime));
+      setLiveDurationMinutes(lesson.content.durationMinutes ?? 60);
+      setLiveMeetUrl(lesson.content.meetUrl ?? "");
+      setLiveCheckInCode(lesson.content.checkInCode ?? "");
+      setSecondaryValue(lesson.content.notes ?? "");
     }
     document.getElementById("lesson-editor")?.scrollIntoView({ behavior: "smooth" });
   }
@@ -190,6 +302,15 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
       content = { instructions: primaryValue };
     } else if (type === "interactive") {
       content = { iframeUrl: primaryValue.trim(), instructions: secondaryValue };
+    } else if (type === "live") {
+      const isoStart = liveStartTime ? new Date(liveStartTime).toISOString() : "";
+      content = {
+        startTime: isoStart,
+        durationMinutes: Math.max(15, Number(liveDurationMinutes) || 60),
+        meetUrl: liveMeetUrl.trim(),
+        checkInCode: liveCheckInCode.trim(),
+        notes: secondaryValue
+      };
     }
 
     if (editingLessonId) {
@@ -504,6 +625,30 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
           />
         </div>
 
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-800">
+            <input
+              type="checkbox"
+              checked={enforceOrder}
+              onChange={(e) => setEnforceOrder(e.target.checked)}
+              className="h-4 w-4 rounded border-zinc-300 accent-zinc-900"
+            />
+            Enforce sequential lesson order (Lesson N+1 unlocks after Lesson N)
+          </label>
+          <select
+            value={prerequisiteCourseId}
+            onChange={(e) => setPrerequisiteCourseId(e.target.value)}
+            className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-800"
+          >
+            <option value="">No prerequisite course</option>
+            {allCourses.map((c) => (
+              <option key={c.id} value={String(c.id)}>
+                Prerequisite: {c.title}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <button
           type="submit"
           disabled={savingMeta}
@@ -512,6 +657,62 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
           {savingMeta ? "Saving..." : "Save Course Info"}
         </button>
       </form>
+
+      {/* ASSIGNED COURSE INSTRUCTORS (Admin only RBAC) */}
+      {isAdmin && (
+        <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-900">
+              Assigned Course Instructors ({assignedInstructors.length})
+            </h2>
+            <p className="text-xs text-zinc-500">
+              Assigned instructors can manage lessons, allowlists, grading, telemetry, and live
+              sessions for this course only. They must sign in at least once first.
+            </p>
+          </div>
+          <form onSubmit={assignInstructor} className="flex flex-col gap-2 sm:flex-row">
+            <input
+              type="email"
+              required
+              value={instructorEmail}
+              onChange={(e) => setInstructorEmail(e.target.value)}
+              placeholder="Instructor Google email..."
+              className="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={instructorBusy}
+              className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+            >
+              + Assign Instructor
+            </button>
+          </form>
+          <div className="flex flex-wrap gap-2">
+            {assignedInstructors.map((inst) => (
+              <span
+                key={inst.user_id}
+                className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-800"
+              >
+                <span>
+                  {inst.full_name ? `${inst.full_name} (${inst.email})` : inst.email}
+                </span>
+                <button
+                  type="button"
+                  disabled={instructorBusy}
+                  onClick={() => removeInstructor(inst)}
+                  className="text-zinc-400 hover:text-red-600"
+                  aria-label={`Remove ${inst.email}`}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {assignedInstructors.length === 0 && (
+              <p className="text-xs text-zinc-400">No scoped instructors assigned to this course.</p>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ADD / EDIT LESSON */}
       <form
@@ -562,6 +763,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
             <option value="quiz">Quiz (Paste Google Form link)</option>
             <option value="assignment">Assignment (Telegram / Drive)</option>
             <option value="interactive">Interactive Puzzle (iframe)</option>
+            <option value="live">Live Seminar / Session (Meet + Check-In Code)</option>
           </select>
         </div>
 
@@ -638,6 +840,65 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
               onChange={(e) => setSecondaryValue(e.target.value)}
               placeholder="Optional instructions (Markdown + KaTeX)"
               className="rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+        )}
+
+        {type === "live" && (
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  Session Date &amp; Time
+                </label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={liveStartTime}
+                  onChange={(e) => setLiveStartTime(e.target.value)}
+                  className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  Duration (minutes)
+                </label>
+                <input
+                  type="number"
+                  min={15}
+                  max={480}
+                  value={liveDurationMinutes}
+                  onChange={(e) => setLiveDurationMinutes(Number(e.target.value))}
+                  className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  Attendance Check-In Code
+                </label>
+                <input
+                  required
+                  value={liveCheckInCode}
+                  onChange={(e) => setLiveCheckInCode(e.target.value)}
+                  placeholder="e.g. HSTURS-SEM01"
+                  className="w-full rounded-md border border-zinc-300 px-3 py-2 font-mono text-sm uppercase"
+                />
+              </div>
+            </div>
+            <input
+              type="url"
+              required
+              value={liveMeetUrl}
+              onChange={(e) => setLiveMeetUrl(e.target.value)}
+              placeholder="Google Meet / Live Session URL (https://meet.google.com/...)"
+              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            />
+            <textarea
+              rows={3}
+              value={secondaryValue}
+              onChange={(e) => setSecondaryValue(e.target.value)}
+              placeholder="Optional seminar agenda, reading prep, or notes (Markdown + KaTeX)..."
+              className="w-full rounded-md border border-zinc-300 p-3 font-mono text-xs"
             />
           </div>
         )}

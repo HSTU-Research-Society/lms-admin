@@ -42,11 +42,29 @@ export default function AdminSupportEditorPage() {
   );
   const [topics, setTopics] = useState<SupportTopic[]>(DEFAULT_TOPICS);
   const [loading, setLoading] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
+      const {
+        data: { user }
+      } = await supabase.auth.getUser();
+      if (user) {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", user.id)
+          .maybeSingle();
+        if (profile?.role !== "admin") {
+          setIsAdmin(false);
+          setLoading(false);
+          return;
+        }
+        setIsAdmin(true);
+      }
+
       const { data } = await supabase
         .from("support_settings")
         .select("*")
@@ -138,6 +156,14 @@ export default function AdminSupportEditorPage() {
 
   if (loading) {
     return <p className="py-12 text-center text-sm text-zinc-500">Loading support settings...</p>;
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
+        Only global admins can edit the Contact Support page.
+      </div>
+    );
   }
 
   return (

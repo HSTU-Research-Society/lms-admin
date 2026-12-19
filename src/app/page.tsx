@@ -26,6 +26,7 @@ interface Course {
 
 export default function AdminCoursesPage() {
   const supabase = createClient();
+  const [role, setRole] = useState<"admin" | "instructor" | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
 
@@ -47,13 +48,26 @@ export default function AdminCoursesPage() {
   const [duration, setDuration] = useState("");
   const [description, setDescription] = useState("");
   const [details, setDetails] = useState("");
+  const [enforceOrder, setEnforceOrder] = useState(false);
+  const [prerequisiteCourseId, setPrerequisiteCourseId] = useState<string>("");
   const [saving, setSaving] = useState(false);
 
   async function loadAll() {
-    const [{ data: courseRows }, { data: catRows }] = await Promise.all([
+    const [{ data: authData }, { data: courseRows }, { data: catRows }] = await Promise.all([
+      supabase.auth.getUser(),
       supabase.from("courses").select("*").order("created_at", { ascending: false }),
       supabase.from("categories").select("*").order("name", { ascending: true })
     ]);
+    if (authData.user) {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", authData.user.id)
+        .maybeSingle();
+      if (profile?.role === "admin" || profile?.role === "instructor") {
+        setRole(profile.role);
+      }
+    }
     setCourses((courseRows as Course[]) ?? []);
     setCategories((catRows as Category[]) ?? []);
   }
@@ -108,6 +122,8 @@ export default function AdminCoursesPage() {
       duration: duration.trim(),
       description: description.trim(),
       details: details.trim(),
+      enforce_order: enforceOrder,
+      prerequisite_course_id: prerequisiteCourseId ? Number(prerequisiteCourseId) : null,
       published: true
     });
 
@@ -122,6 +138,8 @@ export default function AdminCoursesPage() {
       setDuration("");
       setDescription("");
       setDetails("");
+      setEnforceOrder(false);
+      setPrerequisiteCourseId("");
       void loadAll();
     } else {
       alert(error.message);
@@ -138,9 +156,20 @@ export default function AdminCoursesPage() {
       ? courses
       : courses.filter((c) => (c.category ?? "").trim() === filterCat);
 
+  const isAdmin = role === "admin";
+
   return (
     <div className="space-y-8">
-      {/* COURSE CATEGORIES / TRACKS MANAGER */}
+      {role === "instructor" && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50 px-5 py-3.5 text-sm text-blue-900">
+          <strong>Instructor Workspace</strong> — Showing only the courses assigned to you. You can
+          manage lessons, student allowlists, grading, telemetry, and live sessions within your
+          assigned courses.
+        </div>
+      )}
+
+      {/* COURSE CATEGORIES / TRACKS MANAGER (Admin only) */}
+      {isAdmin && (
       <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6">
         <div>
           <h2 className="text-base font-semibold text-zinc-900">Course Categories / Tracks</h2>
@@ -197,8 +226,10 @@ export default function AdminCoursesPage() {
           )}
         </div>
       </div>
+      )}
 
-      {/* CREATE NEW COURSE */}
+      {/* CREATE NEW COURSE (Admin only) */}
+      {isAdmin && (
       <form
         onSubmit={createCourse}
         className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6"
@@ -297,6 +328,30 @@ export default function AdminCoursesPage() {
           className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
         />
 
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-800">
+            <input
+              type="checkbox"
+              checked={enforceOrder}
+              onChange={(e) => setEnforceOrder(e.target.checked)}
+              className="h-4 w-4 rounded border-zinc-300 accent-zinc-900"
+            />
+            Enforce sequential lesson order (Lesson N+1 unlocks after Lesson N)
+          </label>
+          <select
+            value={prerequisiteCourseId}
+            onChange={(e) => setPrerequisiteCourseId(e.target.value)}
+            className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-800"
+          >
+            <option value="">No prerequisite course</option>
+            {courses.map((c) => (
+              <option key={c.id} value={String(c.id)}>
+                Prerequisite: {c.title}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <button
           type="submit"
           disabled={saving}
@@ -305,6 +360,7 @@ export default function AdminCoursesPage() {
           {saving ? "Creating..." : "Create Course"}
         </button>
       </form>
+      )}
 
       {/* FILTER BY TRACK + COURSE CARDS */}
       <div className="space-y-4">

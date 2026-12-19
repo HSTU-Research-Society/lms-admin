@@ -5,7 +5,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "LMS Admin",
-  description: "Admin portal for managing courses, invites, and student grades"
+  description: "Admin & Instructor portal for managing courses, invites, and student grades"
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
@@ -14,7 +14,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     data: { user }
   } = await supabase.auth.getUser();
 
-  let isAdmin = false;
+  let role: "admin" | "instructor" | null = null;
   let debugInfo = "";
   if (user) {
     const { data: profile, error } = await supabase
@@ -22,8 +22,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       .select("id, role")
       .eq("id", user.id)
       .maybeSingle();
-    isAdmin = profile?.role === "admin";
-    if (!isAdmin) {
+    if (profile?.role === "admin" || profile?.role === "instructor") {
+      role = profile.role;
+    } else {
       debugInfo = error
         ? `DB Error: ${error.message}`
         : `User ID: ${user.id} | Profile row: ${profile ? JSON.stringify(profile) : "not found"}`;
@@ -33,20 +34,20 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en">
       <body className="min-h-screen antialiased">
-        <AdminNav email={user?.email ?? null} />
+        <AdminNav email={user?.email ?? null} role={role} />
         <main className="mx-auto max-w-5xl px-4 py-8">
           {!user ? (
             <div className="rounded-lg border border-zinc-200 bg-white p-8 text-center">
-              <h1 className="text-xl font-semibold text-zinc-900">Admin Portal</h1>
+              <h1 className="text-xl font-semibold text-zinc-900">Admin &amp; Instructor Portal</h1>
               <p className="mt-2 text-sm text-zinc-600">
-                Sign in with your admin Google account to manage courses and student grades.
+                Sign in with your assigned Google account to manage courses and student progress.
               </p>
             </div>
-          ) : !isAdmin ? (
+          ) : !role ? (
             <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-6 text-sm text-red-800">
               <p>
-                Access denied for <strong>{user.email}</strong>. Promote this account in Supabase
-                SQL Editor:{" "}
+                Access denied for <strong>{user.email}</strong>. Ask an admin to assign you as a
+                course instructor, or promote this account in Supabase SQL Editor:{" "}
                 <code>
                   update public.profiles set role = &apos;admin&apos; where email = &apos;
                   {user.email}&apos;;
