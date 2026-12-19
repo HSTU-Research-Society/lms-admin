@@ -4,6 +4,12 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 
+interface Category {
+  id: number;
+  name: string;
+  description: string;
+}
+
 interface Course {
   id: number;
   slug: string;
@@ -21,7 +27,17 @@ interface Course {
 export default function AdminCoursesPage() {
   const supabase = createClient();
   const [courses, setCourses] = useState<Course[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
 
+  // Category manager state
+  const [newCatName, setNewCatName] = useState("");
+  const [newCatDesc, setNewCatDesc] = useState("");
+  const [catBusy, setCatBusy] = useState(false);
+
+  // Course filter
+  const [filterCat, setFilterCat] = useState("all");
+
+  // Create course form state
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState("");
   const [imageUrl, setImageUrl] = useState("");
@@ -33,17 +49,44 @@ export default function AdminCoursesPage() {
   const [details, setDetails] = useState("");
   const [saving, setSaving] = useState(false);
 
-  async function loadCourses() {
-    const { data } = await supabase
-      .from("courses")
-      .select("*")
-      .order("created_at", { ascending: false });
-    setCourses((data as Course[]) ?? []);
+  async function loadAll() {
+    const [{ data: courseRows }, { data: catRows }] = await Promise.all([
+      supabase.from("courses").select("*").order("created_at", { ascending: false }),
+      supabase.from("categories").select("*").order("name", { ascending: true })
+    ]);
+    setCourses((courseRows as Course[]) ?? []);
+    setCategories((catRows as Category[]) ?? []);
   }
 
   useEffect(() => {
-    void loadCourses();
+    void loadAll();
   }, []);
+
+  async function addCategory(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = newCatName.trim();
+    if (!clean) return;
+    setCatBusy(true);
+    const { error } = await supabase
+      .from("categories")
+      .insert({ name: clean, description: newCatDesc.trim() });
+    setCatBusy(false);
+    if (error) {
+      alert(error.message);
+      return;
+    }
+    setNewCatName("");
+    setNewCatDesc("");
+    void loadAll();
+  }
+
+  async function deleteCategory(cat: Category) {
+    if (!confirm(`Delete category track "${cat.name}"? Existing courses keep their label.`)) return;
+    setCatBusy(true);
+    await supabase.from("categories").delete().eq("id", cat.id);
+    setCatBusy(false);
+    void loadAll();
+  }
 
   async function createCourse(e: React.FormEvent) {
     e.preventDefault();
@@ -79,7 +122,7 @@ export default function AdminCoursesPage() {
       setDuration("");
       setDescription("");
       setDetails("");
-      void loadCourses();
+      void loadAll();
     } else {
       alert(error.message);
     }
@@ -87,11 +130,75 @@ export default function AdminCoursesPage() {
 
   async function togglePublish(course: Course) {
     await supabase.from("courses").update({ published: !course.published }).eq("id", course.id);
-    void loadCourses();
+    void loadAll();
   }
+
+  const visibleCourses =
+    filterCat === "all"
+      ? courses
+      : courses.filter((c) => (c.category ?? "").trim() === filterCat);
 
   return (
     <div className="space-y-8">
+      {/* COURSE CATEGORIES / TRACKS MANAGER */}
+      <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6">
+        <div>
+          <h2 className="text-base font-semibold text-zinc-900">Course Categories / Tracks</h2>
+          <p className="text-xs text-zinc-500">
+            Create your own discipline tracks (e.g. AI / ML, Engineering, Biomedical) so students
+            only browse and filter relevant cohorts.
+          </p>
+        </div>
+
+        <form onSubmit={addCategory} className="flex flex-col gap-2 sm:flex-row">
+          <input
+            required
+            value={newCatName}
+            onChange={(e) => setNewCatName(e.target.value)}
+            placeholder="Track name..."
+            className="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm"
+          />
+          <input
+            value={newCatDesc}
+            onChange={(e) => setNewCatDesc(e.target.value)}
+            placeholder="Short description (optional)..."
+            className="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm"
+          />
+          <button
+            type="submit"
+            disabled={catBusy}
+            className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+          >
+            + Add Track
+          </button>
+        </form>
+
+        <div className="flex flex-wrap gap-2">
+          {categories.map((cat) => (
+            <span
+              key={cat.id}
+              title={cat.description || cat.name}
+              className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-800"
+            >
+              {cat.name}
+              <button
+                type="button"
+                onClick={() => deleteCategory(cat)}
+                disabled={catBusy}
+                className="text-zinc-400 hover:text-red-600"
+                aria-label={`Delete ${cat.name}`}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          {categories.length === 0 && (
+            <p className="text-xs text-zinc-400">No category tracks created yet.</p>
+          )}
+        </div>
+      </div>
+
+      {/* CREATE NEW COURSE */}
       <form
         onSubmit={createCourse}
         className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6"
@@ -99,8 +206,7 @@ export default function AdminCoursesPage() {
         <div>
           <h1 className="text-lg font-semibold text-zinc-900">Create New Course</h1>
           <p className="text-xs text-zinc-500">
-            Add a Google Forms–style header image link and course metadata so cards and the course
-            home page look polished.
+            Assign a category track, header image link, and course metadata.
           </p>
         </div>
 
@@ -140,16 +246,22 @@ export default function AdminCoursesPage() {
         </div>
 
         <div className="grid gap-3 sm:grid-cols-4">
-          <input
+          <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            placeholder="Category (e.g. Data Science)"
-            className="rounded-md border border-zinc-300 px-3 py-2 text-sm"
-          />
+            className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">No category track</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+          </select>
           <select
             value={level}
             onChange={(e) => setLevel(e.target.value)}
-            className="rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
           >
             <option value="Foundational">Foundational</option>
             <option value="Intermediate">Intermediate</option>
@@ -194,80 +306,112 @@ export default function AdminCoursesPage() {
         </button>
       </form>
 
-      {/* Course Cards Grid */}
-      <div className="grid gap-5 sm:grid-cols-2">
-        {courses.map((course) => (
-          <div
-            key={course.id}
-            className="flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white"
-          >
-            <div className="relative h-32 w-full bg-zinc-900">
-              {course.image_url ? (
-                <img
-                  src={course.image_url}
-                  alt={course.title}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center text-xs font-medium text-zinc-500">
-                  No header image set
-                </div>
-              )}
-              <span
-                className={`absolute right-3 top-3 rounded px-2 py-0.5 text-[11px] font-medium ${
-                  course.published
-                    ? "bg-emerald-600 text-white"
-                    : "bg-zinc-800/90 text-zinc-200"
-                }`}
+      {/* FILTER BY TRACK + COURSE CARDS */}
+      <div className="space-y-4">
+        {categories.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFilterCat("all")}
+              className={
+                filterCat === "all"
+                  ? "rounded-full bg-zinc-900 px-3.5 py-1 text-xs font-medium text-white"
+                  : "rounded-full border border-zinc-200 bg-white px-3.5 py-1 text-xs text-zinc-600 hover:bg-zinc-50"
+              }
+            >
+              All ({courses.length})
+            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setFilterCat(cat.name)}
+                className={
+                  filterCat === cat.name
+                    ? "rounded-full bg-zinc-900 px-3.5 py-1 text-xs font-medium text-white"
+                    : "rounded-full border border-zinc-200 bg-white px-3.5 py-1 text-xs text-zinc-600 hover:bg-zinc-50"
+                }
               >
-                {course.published ? "Published" : "Draft"}
-              </span>
-            </div>
+                {cat.name}
+              </button>
+            ))}
+          </div>
+        )}
 
-            <div className="flex flex-1 flex-col p-4">
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
-                {course.category && (
-                  <span className="rounded bg-zinc-100 px-2 py-0.5 font-medium text-zinc-700">
-                    {course.category}
-                  </span>
+        <div className="grid gap-5 sm:grid-cols-2">
+          {visibleCourses.map((course) => (
+            <div
+              key={course.id}
+              className="flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white"
+            >
+              <div className="relative h-32 w-full bg-zinc-900">
+                {course.image_url ? (
+                  <img
+                    src={course.image_url}
+                    alt={course.title}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-xs font-medium text-zinc-500">
+                    No header image set
+                  </div>
                 )}
-                {course.level && <span>{course.level}</span>}
-                {course.duration && <span>· {course.duration}</span>}
+                <span
+                  className={`absolute right-3 top-3 rounded px-2 py-0.5 text-[11px] font-medium ${
+                    course.published
+                      ? "bg-emerald-600 text-white"
+                      : "bg-zinc-800/90 text-zinc-200"
+                  }`}
+                >
+                  {course.published ? "Published" : "Draft"}
+                </span>
               </div>
 
-              <Link
-                href={`/courses/${course.id}`}
-                className="mt-1.5 text-base font-semibold text-zinc-900 hover:underline"
-              >
-                {course.title}
-              </Link>
-              <p className="text-xs text-zinc-500">/{course.slug}</p>
-              {course.instructor && (
-                <p className="mt-1 text-xs text-zinc-600">Mentor: {course.instructor}</p>
-              )}
+              <div className="flex flex-1 flex-col p-4">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+                  {course.category && (
+                    <span className="rounded bg-zinc-100 px-2 py-0.5 font-medium text-zinc-700">
+                      {course.category}
+                    </span>
+                  )}
+                  {course.level && <span>{course.level}</span>}
+                  {course.duration && <span>· {course.duration}</span>}
+                </div>
 
-              <div className="mt-auto flex items-center justify-between gap-2 border-t border-zinc-100 pt-4 text-xs">
-                <button
-                  onClick={() => togglePublish(course)}
-                  className="rounded border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-50"
-                >
-                  {course.published ? "Unpublish" : "Publish"}
-                </button>
                 <Link
                   href={`/courses/${course.id}`}
-                  className="rounded bg-zinc-900 px-3 py-1.5 font-medium text-white hover:bg-zinc-800"
+                  className="mt-1.5 text-base font-semibold text-zinc-900 hover:underline"
                 >
-                  Manage Course &amp; Invites
+                  {course.title}
                 </Link>
+                <p className="text-xs text-zinc-500">/{course.slug}</p>
+                {course.instructor && (
+                  <p className="mt-1 text-xs text-zinc-600">Mentor: {course.instructor}</p>
+                )}
+
+                <div className="mt-auto flex items-center justify-between gap-2 border-t border-zinc-100 pt-4 text-xs">
+                  <button
+                    onClick={() => togglePublish(course)}
+                    className="rounded border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-50"
+                  >
+                    {course.published ? "Unpublish" : "Publish"}
+                  </button>
+                  <Link
+                    href={`/courses/${course.id}`}
+                    className="rounded bg-zinc-900 px-3 py-1.5 font-medium text-white hover:bg-zinc-800"
+                  >
+                    Manage Course &amp; Invites
+                  </Link>
+                </div>
               </div>
             </div>
-          </div>
-        ))}
-        {courses.length === 0 && (
-          <p className="col-span-full rounded-xl border border-zinc-200 bg-white px-4 py-8 text-center text-sm text-zinc-500">
-            No courses yet.
-          </p>
-        )}
+          ))}
+          {visibleCourses.length === 0 && (
+            <p className="col-span-full rounded-xl border border-zinc-200 bg-white px-4 py-8 text-center text-sm text-zinc-500">
+              No courses in this track yet.
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );

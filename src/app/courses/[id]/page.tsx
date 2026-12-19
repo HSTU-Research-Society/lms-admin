@@ -52,6 +52,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const [savingMeta, setSavingMeta] = useState(false);
   const [metaSavedMsg, setMetaSavedMsg] = useState<string | null>(null);
 
+  const [categories, setCategories] = useState<{ id: number; name: string }[]>([]);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
 
@@ -70,19 +71,22 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const [bulkBusy, setBulkBusy] = useState(false);
 
   async function loadAll() {
-    const [{ data: course }, { data: lessonRows }, { data: enrollRows }] = await Promise.all([
-      supabase.from("courses").select("*").eq("id", courseId).single(),
-      supabase
-        .from("lessons")
-        .select("*")
-        .eq("course_id", courseId)
-        .order("order_index", { ascending: true }),
-      supabase
-        .from("enrollments")
-        .select("id, email, user_id, enrolled_at")
-        .eq("course_id", courseId)
-        .order("enrolled_at", { ascending: false })
-    ]);
+    const [{ data: course }, { data: lessonRows }, { data: enrollRows }, { data: catRows }] =
+      await Promise.all([
+        supabase.from("courses").select("*").eq("id", courseId).single(),
+        supabase
+          .from("lessons")
+          .select("*")
+          .eq("course_id", courseId)
+          .order("order_index", { ascending: true }),
+        supabase
+          .from("enrollments")
+          .select("id, email, user_id, enrolled_at")
+          .eq("course_id", courseId)
+          .order("enrolled_at", { ascending: false }),
+        supabase.from("categories").select("id, name").order("name", { ascending: true })
+      ]);
+    setCategories((catRows as { id: number; name: string }[]) ?? []);
 
     if (course) {
       setCourseTitle(course.title ?? "");
@@ -423,13 +427,25 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
 
         <div className="grid gap-3 sm:grid-cols-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-600">Category</label>
-            <input
+            <label className="mb-1 block text-xs font-medium text-zinc-600">
+              Category Track
+            </label>
+            <select
               value={courseCategory}
               onChange={(e) => setCourseCategory(e.target.value)}
-              placeholder="e.g. Research Methods"
-              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
-            />
+              className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">No category track</option>
+              {courseCategory &&
+                !categories.some((c) => c.name === courseCategory) && (
+                  <option value={courseCategory}>{courseCategory}</option>
+                )}
+              {categories.map((c) => (
+                <option key={c.id} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-600">Level</label>
