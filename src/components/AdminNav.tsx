@@ -69,12 +69,14 @@ export function AdminNav({
               {role === "mentor" ? (
                 <>
                   {navLink("/mentor", "Mentor Workspace", "/mentor")}
+                  {navLink("/projects", "Projects", "/projects")}
                 </>
               ) : (
                 <>
                   {navLink("/", "Courses", "/courses")}
                   {navLink("/students", "Students", "/students")}
-                  {role === "admin" && navLink("/mentors-projects", "Mentors & Projects")}
+                  {role === "admin" && navLink("/mentors-projects", "Mentors")}
+                  {role === "admin" && navLink("/projects", "Projects", "/projects")}
                   {role === "admin" && navLink("/mentor", "Mentor Desk", "/mentor")}
                   {navLink("/progress", "Progress & Grading")}
                   {navLink("/peer-reviews", "Peer Reviews")}
