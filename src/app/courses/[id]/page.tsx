@@ -74,7 +74,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const [courseSlug, setCourseSlug] = useState("");
   const [courseImageUrl, setCourseImageUrl] = useState("");
   const [courseCategory, setCourseCategory] = useState("");
-  const [courseLevel, setCourseLevel] = useState("Foundational");
+  const [courseLevel, setCourseLevel] = useState("Beginner");
   const [courseInstructor, setCourseInstructor] = useState("");
   const [courseDuration, setCourseDuration] = useState("");
   const [courseDescription, setCourseDescription] = useState("");
@@ -170,7 +170,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
       setCourseSlug(course.slug ?? "");
       setCourseImageUrl(course.image_url ?? "");
       setCourseCategory(course.category ?? "");
-      setCourseLevel(course.level ?? "Foundational");
+      setCourseLevel(course.level ?? "Beginner");
       setCourseInstructor(course.instructor ?? "");
       setCourseDuration(course.duration ?? "");
       setCourseDescription(course.description ?? "");
@@ -238,7 +238,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
         title: courseTitle.trim(),
         image_url: courseImageUrl.trim(),
         category: courseCategory.trim(),
-        level: courseLevel.trim() || "Foundational",
+        level: courseLevel.trim() || "Beginner",
         instructor: courseInstructor.trim(),
         duration: courseDuration.trim(),
         description: courseDescription.trim(),
@@ -640,7 +640,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
               onChange={(e) => setCourseLevel(e.target.value)}
               className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
             >
-              <option value="Foundational">Foundational</option>
+              <option value="Beginner">Beginner</option>
               <option value="Intermediate">Intermediate</option>
               <option value="Advanced">Advanced</option>
             </select>

@@ -43,7 +43,7 @@ export default function AdminCoursesPage() {
   const [slug, setSlug] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [category, setCategory] = useState("");
-  const [level, setLevel] = useState("Foundational");
+  const [level, setLevel] = useState("Beginner");
   const [instructor, setInstructor] = useState("");
   const [duration, setDuration] = useState("");
   const [description, setDescription] = useState("");
@@ -117,7 +117,7 @@ export default function AdminCoursesPage() {
       slug: cleanSlug,
       image_url: imageUrl.trim(),
       category: category.trim(),
-      level: level.trim() || "Foundational",
+      level: level.trim() || "Beginner",
       instructor: instructor.trim(),
       duration: duration.trim(),
       description: description.trim(),
@@ -133,7 +133,7 @@ export default function AdminCoursesPage() {
       setSlug("");
       setImageUrl("");
       setCategory("");
-      setLevel("Foundational");
+      setLevel("Beginner");
       setInstructor("");
       setDuration("");
       setDescription("");
@@ -294,7 +294,7 @@ export default function AdminCoursesPage() {
             onChange={(e) => setLevel(e.target.value)}
             className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
           >
-            <option value="Foundational">Foundational</option>
+            <option value="Beginner">Beginner</option>
             <option value="Intermediate">Intermediate</option>
             <option value="Advanced">Advanced</option>
           </select>
