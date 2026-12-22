@@ -39,6 +39,7 @@ interface Lesson {
   order_index: number;
   title: string;
   type: LessonType;
+  require_previous?: boolean;
   content: LessonContent;
   checkpoints?: CheckpointDraft[] | null;
   peer_review_config?: PeerReviewConfigDraft | null;
@@ -97,6 +98,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const [sectionTitle, setSectionTitle] = useState("Module 1");
   const [title, setTitle] = useState("");
   const [type, setType] = useState<LessonType>("reading");
+  const [requirePrevious, setRequirePrevious] = useState(true);
   const [primaryValue, setPrimaryValue] = useState("");
   const [secondaryValue, setSecondaryValue] = useState("");
   // Live seminar specific fields
@@ -283,6 +285,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   function resetForm() {
     setEditingLessonId(null);
     setTitle("");
+    setRequirePrevious(true);
     setPrimaryValue("");
     setSecondaryValue("");
     setLiveStartTime("");
@@ -307,6 +310,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
     setSectionTitle(lesson.section_title);
     setTitle(lesson.title);
     setType(lesson.type);
+    setRequirePrevious(lesson.require_previous !== false);
 
     if (lesson.type === "video") {
       setPrimaryValue(lesson.content.videoUrl ?? "");
@@ -402,6 +406,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
           section_title: sectionTitle.trim() || "Module 1",
           title: title.trim(),
           type,
+          require_previous: requirePrevious,
           content,
           checkpoints: cleanCheckpoints,
           peer_review_config: cleanPeerReview,
@@ -420,6 +425,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
         order_index: lessons.length + 1,
         title: title.trim(),
         type,
+        require_previous: requirePrevious,
         content,
         checkpoints: cleanCheckpoints,
         peer_review_config: cleanPeerReview,
@@ -1097,6 +1103,22 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
 
         <CheckpointBuilder checkpoints={checkpoints} onChange={setCheckpoints} />
 
+        <label className="flex items-center gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-800">
+          <input
+            type="checkbox"
+            checked={requirePrevious}
+            onChange={(e) => setRequirePrevious(e.target.checked)}
+            className="h-4 w-4 rounded border-zinc-300 text-zinc-900"
+          />
+          <span>
+            <strong>Require previous lesson to be completed first</strong>{' '}
+            <span className="text-xs text-zinc-500">
+              (Uncheck to let students open this lesson immediately without completing the prior
+              lesson)
+            </span>
+          </span>
+        </label>
+
         <button
           type="submit"
           className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
@@ -1111,7 +1133,10 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
           <div key={l.id} className="flex items-center justify-between px-4 py-3 text-sm">
             <div>
               <p className="text-xs text-zinc-500">
-                #{l.order_index} · {l.section_title} · {l.type}
+                #{l.order_index} · {l.section_title} · {l.type} ·{' '}
+                <span className={l.require_previous !== false ? "text-amber-700" : "text-emerald-700"}>
+                  {l.require_previous !== false ? "🔒 Requires previous" : "🔓 Open"}
+                </span>
               </p>
               <p className="font-medium text-zinc-900">{l.title}</p>
             </div>
