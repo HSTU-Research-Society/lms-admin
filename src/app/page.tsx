@@ -26,7 +26,7 @@ interface Course {
 
 export default function AdminCoursesPage() {
   const supabase = createClient();
-  const [role, setRole] = useState<"admin" | "instructor" | null>(null);
+  const [role, setRole] = useState<"admin" | "instructor" | "mentor" | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
 
@@ -66,7 +66,7 @@ export default function AdminCoursesPage() {
         .select("role")
         .eq("id", authData.user.id)
         .maybeSingle();
-      if (profile?.role === "admin" || profile?.role === "instructor") {
+      if (profile?.role === "admin" || profile?.role === "instructor" || profile?.role === "mentor") {
         setRole(profile.role);
       }
     }
@@ -163,6 +163,24 @@ export default function AdminCoursesPage() {
       : courses.filter((c) => (c.category ?? "").trim() === filterCat);
 
   const isAdmin = role === "admin";
+
+  if (role === "mentor") {
+    return (
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-6 text-sm text-emerald-950">
+        <h1 className="text-lg font-semibold text-emerald-950">Mentor Workspace</h1>
+        <p className="mt-1 text-emerald-900">
+          Manage your mentor profile, confirm student appointments, assign mentee tasks, and publish
+          recruiting or completed research projects.
+        </p>
+        <Link
+          href="/mentor"
+          className="mt-4 inline-flex rounded-md bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+        >
+          Open Mentor Workspace →
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">

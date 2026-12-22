@@ -54,6 +54,10 @@ export default function MentorsProjectsPage() {
   const [assignments, setAssignments] = useState<StudentMentorRow[]>([]);
   const [projects, setProjects] = useState<StudentProjectRow[]>([]);
 
+  // Promote Mentor Role state
+  const [promoteEmail, setPromoteEmail] = useState("");
+  const [promoteBusy, setPromoteBusy] = useState(false);
+
   // Create Mentor state
   const [mentorName, setMentorName] = useState("");
   const [mentorTitle, setMentorTitle] = useState("");
@@ -229,6 +233,38 @@ export default function MentorsProjectsPage() {
     void loadAll();
   }
 
+  const mentorRoleAccounts = useMemo(
+    () => students.filter((s) => s.role === "mentor"),
+    [students]
+  );
+
+  async function promoteMentorAccount(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = promoteEmail.trim().toLowerCase();
+    if (!clean) return;
+    setPromoteBusy(true);
+    const { error } = await supabase.rpc("promote_mentor_by_email", { target_email: clean });
+    setPromoteBusy(false);
+    if (error) {
+      alert(error.message);
+      return;
+    }
+    setPromoteEmail("");
+    void loadAll();
+  }
+
+  async function demoteMentorAccount(user: StudentProfile) {
+    if (!confirm(`Revoke mentor portal access for ${user.email}?`)) return;
+    setPromoteBusy(true);
+    const { error } = await supabase.rpc("demote_mentor_by_id", { target_user_id: user.id });
+    setPromoteBusy(false);
+    if (error) {
+      alert(error.message);
+      return;
+    }
+    void loadAll();
+  }
+
   function toggleSet(setter: React.Dispatch<React.SetStateAction<Set<string>>>, id: string) {
     setter((prev) => {
       const next = new Set(prev);
@@ -277,6 +313,56 @@ export default function MentorsProjectsPage() {
         </div>
       ) : tab === "mentors" ? (
         <div className="space-y-6">
+          {/* 0. Mentor Role Accounts (Admin RBAC) */}
+          <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-5">
+            <div>
+              <h2 className="text-base font-semibold text-zinc-900">
+                Mentor Portal Accounts ({mentorRoleAccounts.length})
+              </h2>
+              <p className="text-xs text-zinc-600">
+                Promote a registered Gmail account to the <strong>Mentor</strong> role so they can sign in to
+                the Mentor Workspace (manage appointments, assign mentee tasks, and publish projects).
+              </p>
+            </div>
+            <form onSubmit={promoteMentorAccount} className="flex flex-col gap-2 sm:flex-row">
+              <input
+                required
+                type="email"
+                value={promoteEmail}
+                onChange={(e) => setPromoteEmail(e.target.value)}
+                placeholder="Registered Gmail address to promote to Mentor..."
+                className="flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={promoteBusy}
+                className="rounded-md bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                {promoteBusy ? "Promoting..." : "+ Assign Mentor Role"}
+              </button>
+            </form>
+            {mentorRoleAccounts.length > 0 && (
+              <div className="divide-y divide-zinc-200/70 rounded-md border border-zinc-200 bg-white text-xs">
+                {mentorRoleAccounts.map((acc) => (
+                  <div key={acc.id} className="flex items-center justify-between px-3 py-2">
+                    <div>
+                      <span className="font-medium text-zinc-900">{acc.email}</span>
+                      {acc.full_name && <span className="ml-2 text-zinc-500">({acc.full_name})</span>}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={promoteBusy}
+                      onClick={() => demoteMentorAccount(acc)}
+                      className="text-red-600 hover:underline"
+                    >
+                      Revoke
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* 1. Create Mentor Profile */}
           <form onSubmit={createMentor} className="space-y-3 rounded-xl border border-zinc-200 bg-white p-5">
             <h2 className="text-base font-semibold text-zinc-900">Add Mentor Profile</h2>
