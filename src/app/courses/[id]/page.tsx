@@ -82,6 +82,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const [courseDescription, setCourseDescription] = useState("");
   const [courseDetails, setCourseDetails] = useState("");
   const [enforceOrder, setEnforceOrder] = useState(false);
+  const [openEnrollment, setOpenEnrollment] = useState(false);
   const [prerequisiteCourseId, setPrerequisiteCourseId] = useState<string>("");
   const [allCourses, setAllCourses] = useState<{ id: number; title: string }[]>([]);
   const [savingMeta, setSavingMeta] = useState(false);
@@ -190,6 +191,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
       setCourseDescription(course.description ?? "");
       setCourseDetails(course.details ?? "");
       setEnforceOrder(Boolean(course.enforce_order));
+      setOpenEnrollment(Boolean(course.open_enrollment));
       setPrerequisiteCourseId(course.prerequisite_course_id ? String(course.prerequisite_course_id) : "");
     }
     setRegisteredUsers(
@@ -264,6 +266,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
         description: courseDescription.trim(),
         details: courseDetails.trim(),
         enforce_order: enforceOrder,
+        open_enrollment: openEnrollment,
         prerequisite_course_id: prerequisiteCourseId ? Number(prerequisiteCourseId) : null
       })
       .eq("id", courseId);
@@ -799,7 +802,16 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
           />
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-md border border-emerald-200 bg-emerald-50/50 px-3 py-2 text-xs font-medium text-emerald-950">
+            <input
+              type="checkbox"
+              checked={openEnrollment}
+              onChange={(e) => setOpenEnrollment(e.target.checked)}
+              className="h-4 w-4 rounded border-emerald-300 accent-emerald-700"
+            />
+            Open Enrollment (any logged-in student can 1-click enroll)
+          </label>
           <label className="flex cursor-pointer items-center gap-2.5 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-800">
             <input
               type="checkbox"
@@ -807,7 +819,7 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
               onChange={(e) => setEnforceOrder(e.target.checked)}
               className="h-4 w-4 rounded border-zinc-300 accent-zinc-900"
             />
-            Enforce sequential lesson order (Lesson N+1 unlocks after Lesson N)
+            Enforce sequential lesson order
           </label>
           <select
             value={prerequisiteCourseId}

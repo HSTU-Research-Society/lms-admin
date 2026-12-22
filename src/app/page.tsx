@@ -22,6 +22,7 @@ interface Course {
   category?: string;
   details?: string;
   published: boolean;
+  open_enrollment?: boolean;
 }
 
 export default function AdminCoursesPage() {
@@ -51,6 +52,7 @@ export default function AdminCoursesPage() {
   const [description, setDescription] = useState("");
   const [details, setDetails] = useState("");
   const [enforceOrder, setEnforceOrder] = useState(false);
+  const [openEnrollment, setOpenEnrollment] = useState(false);
   const [prerequisiteCourseId, setPrerequisiteCourseId] = useState<string>("");
   const [saving, setSaving] = useState(false);
 
@@ -127,6 +129,7 @@ export default function AdminCoursesPage() {
       description: description.trim(),
       details: details.trim(),
       enforce_order: enforceOrder,
+      open_enrollment: openEnrollment,
       prerequisite_course_id: prerequisiteCourseId ? Number(prerequisiteCourseId) : null,
       published: true
     });
@@ -145,6 +148,7 @@ export default function AdminCoursesPage() {
       setDescription("");
       setDetails("");
       setEnforceOrder(false);
+      setOpenEnrollment(false);
       setPrerequisiteCourseId("");
       void loadAll();
     } else {
@@ -154,6 +158,14 @@ export default function AdminCoursesPage() {
 
   async function togglePublish(course: Course) {
     await supabase.from("courses").update({ published: !course.published }).eq("id", course.id);
+    void loadAll();
+  }
+
+  async function toggleOpenEnrollment(course: Course) {
+    await supabase
+      .from("courses")
+      .update({ open_enrollment: !course.open_enrollment })
+      .eq("id", course.id);
     void loadAll();
   }
 
@@ -377,7 +389,16 @@ export default function AdminCoursesPage() {
           className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
         />
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-md border border-emerald-200 bg-emerald-50/50 px-3 py-2 text-xs font-medium text-emerald-950">
+            <input
+              type="checkbox"
+              checked={openEnrollment}
+              onChange={(e) => setOpenEnrollment(e.target.checked)}
+              className="h-4 w-4 rounded border-emerald-300 accent-emerald-700"
+            />
+            Open Enrollment (1-click self-enroll for any signed-in student)
+          </label>
           <label className="flex cursor-pointer items-center gap-2.5 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-800">
             <input
               type="checkbox"
@@ -385,7 +406,7 @@ export default function AdminCoursesPage() {
               onChange={(e) => setEnforceOrder(e.target.checked)}
               className="h-4 w-4 rounded border-zinc-300 accent-zinc-900"
             />
-            Enforce sequential lesson order (Lesson N+1 unlocks after Lesson N)
+            Enforce sequential lesson order
           </label>
           <select
             value={prerequisiteCourseId}
@@ -461,15 +482,26 @@ export default function AdminCoursesPage() {
                     No header image set
                   </div>
                 )}
-                <span
-                  className={`absolute right-3 top-3 rounded px-2 py-0.5 text-[11px] font-medium ${
-                    course.published
-                      ? "bg-emerald-600 text-white"
-                      : "bg-zinc-800/90 text-zinc-200"
-                  }`}
-                >
-                  {course.published ? "Published" : "Draft"}
-                </span>
+                <div className="absolute right-3 top-3 flex items-center gap-1.5">
+                  <span
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                      course.open_enrollment
+                        ? "bg-teal-600 text-white"
+                        : "bg-zinc-900/80 text-zinc-100"
+                    }`}
+                  >
+                    {course.open_enrollment ? "Open" : "Invite Only"}
+                  </span>
+                  <span
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                      course.published
+                        ? "bg-emerald-600 text-white"
+                        : "bg-zinc-800/90 text-zinc-200"
+                    }`}
+                  >
+                    {course.published ? "Published" : "Draft"}
+                  </span>
+                </div>
               </div>
 
               <div className="flex flex-1 flex-col p-4">
@@ -494,18 +526,30 @@ export default function AdminCoursesPage() {
                   <p className="mt-1 text-xs text-zinc-600">Mentor: {course.instructor}</p>
                 )}
 
-                <div className="mt-auto flex items-center justify-between gap-2 border-t border-zinc-100 pt-4 text-xs">
-                  <button
-                    onClick={() => togglePublish(course)}
-                    className="rounded border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-50"
-                  >
-                    {course.published ? "Unpublish" : "Publish"}
-                  </button>
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-4 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => togglePublish(course)}
+                      className="rounded border border-zinc-300 px-2.5 py-1.5 font-medium text-zinc-700 hover:bg-zinc-50"
+                    >
+                      {course.published ? "Unpublish" : "Publish"}
+                    </button>
+                    <button
+                      onClick={() => toggleOpenEnrollment(course)}
+                      className={`rounded border px-2.5 py-1.5 font-medium ${
+                        course.open_enrollment
+                          ? "border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100"
+                          : "border-zinc-300 text-zinc-700 hover:bg-zinc-50"
+                      }`}
+                    >
+                      {course.open_enrollment ? "Set Invite Only" : "Set Open"}
+                    </button>
+                  </div>
                   <Link
                     href={`/courses/${course.id}`}
                     className="rounded bg-zinc-900 px-3 py-1.5 font-medium text-white hover:bg-zinc-800"
                   >
-                    Manage Course &amp; Invites
+                    Manage Course
                   </Link>
                 </div>
               </div>
