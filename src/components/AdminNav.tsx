@@ -60,6 +60,7 @@ export function AdminNav({
             <nav className="flex items-center gap-5 text-sm">
               {navLink("/", "Courses", "/courses")}
               {navLink("/students", "Students", "/students")}
+              {role === "admin" && navLink("/mentors-projects", "Mentors & Projects")}
               {navLink("/progress", "Progress & Grading")}
               {navLink("/peer-reviews", "Peer Reviews")}
               {navLink("/telemetry", "Drop-Off Telemetry")}

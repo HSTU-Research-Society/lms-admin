@@ -46,6 +46,8 @@ export default function AdminCoursesPage() {
   const [level, setLevel] = useState("Beginner");
   const [instructor, setInstructor] = useState("");
   const [duration, setDuration] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [description, setDescription] = useState("");
   const [details, setDetails] = useState("");
   const [enforceOrder, setEnforceOrder] = useState(false);
@@ -120,6 +122,8 @@ export default function AdminCoursesPage() {
       level: level.trim() || "Beginner",
       instructor: instructor.trim(),
       duration: duration.trim(),
+      start_date: startDate || null,
+      end_date: endDate || null,
       description: description.trim(),
       details: details.trim(),
       enforce_order: enforceOrder,
@@ -136,6 +140,8 @@ export default function AdminCoursesPage() {
       setLevel("Beginner");
       setInstructor("");
       setDuration("");
+      setStartDate("");
+      setEndDate("");
       setDescription("");
       setDetails("");
       setEnforceOrder(false);
@@ -310,6 +316,31 @@ export default function AdminCoursesPage() {
             placeholder="Duration (e.g. 6 Weeks)"
             className="rounded-md border border-zinc-300 px-3 py-2 text-sm"
           />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-600">
+              Course Start Date (optional)
+            </label>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-600">
+              Course Finish Date (optional)
+            </label>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
         </div>
 
         <textarea

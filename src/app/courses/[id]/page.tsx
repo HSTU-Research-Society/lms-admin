@@ -77,6 +77,8 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const [courseLevel, setCourseLevel] = useState("Beginner");
   const [courseInstructor, setCourseInstructor] = useState("");
   const [courseDuration, setCourseDuration] = useState("");
+  const [courseStartDate, setCourseStartDate] = useState("");
+  const [courseEndDate, setCourseEndDate] = useState("");
   const [courseDescription, setCourseDescription] = useState("");
   const [courseDetails, setCourseDetails] = useState("");
   const [enforceOrder, setEnforceOrder] = useState(false);
@@ -114,6 +116,14 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
 
+  // Registered LMS student accounts picker state
+  const [registeredUsers, setRegisteredUsers] = useState<
+    { id: string; email: string; full_name: string | null; role: string }[]
+  >([]);
+  const [regSearch, setRegSearch] = useState("");
+  const [selectedRegIds, setSelectedRegIds] = useState<Set<string>>(new Set());
+  const [regBusy, setRegBusy] = useState(false);
+
   async function loadAll() {
     const [
       { data: authData },
@@ -122,7 +132,8 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
       { data: enrollRows },
       { data: catRows },
       { data: otherCourses },
-      { data: instRows }
+      { data: instRows },
+      { data: profileRows }
     ] = await Promise.all([
       supabase.auth.getUser(),
       supabase.from("courses").select("*").eq("id", courseId).single(),
@@ -141,7 +152,8 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
       supabase
         .from("course_instructors")
         .select("user_id, profiles(email, full_name)")
-        .eq("course_id", courseId)
+        .eq("course_id", courseId),
+      supabase.from("profiles").select("id, email, full_name, role").order("email", { ascending: true })
     ]);
 
     if (authData.user) {
@@ -173,11 +185,17 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
       setCourseLevel(course.level ?? "Beginner");
       setCourseInstructor(course.instructor ?? "");
       setCourseDuration(course.duration ?? "");
+      setCourseStartDate(course.start_date ?? "");
+      setCourseEndDate(course.end_date ?? "");
       setCourseDescription(course.description ?? "");
       setCourseDetails(course.details ?? "");
       setEnforceOrder(Boolean(course.enforce_order));
       setPrerequisiteCourseId(course.prerequisite_course_id ? String(course.prerequisite_course_id) : "");
     }
+    setRegisteredUsers(
+      ((profileRows as { id: string; email: string; full_name: string | null; role: string }[]) ?? [])
+        .filter((p) => Boolean(p.email))
+    );
     setLessons((lessonRows as Lesson[]) ?? []);
     const list = (enrollRows as Enrollment[]) ?? [];
     setEnrollments(list);
@@ -241,6 +259,8 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
         level: courseLevel.trim() || "Beginner",
         instructor: courseInstructor.trim(),
         duration: courseDuration.trim(),
+        start_date: courseStartDate || null,
+        end_date: courseEndDate || null,
         description: courseDescription.trim(),
         details: courseDetails.trim(),
         enforce_order: enforceOrder,
@@ -550,6 +570,73 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
     alert(`Copied ${selectedIds.size > 0 ? selectedIds.size : enrollments.length} email(s).`);
   }
 
+  const enrolledEmailSet = new Set(enrollments.map((e) => e.email.toLowerCase()));
+  const filteredRegisteredUsers = registeredUsers.filter((u) => {
+    const q = regSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      u.email.toLowerCase().includes(q) ||
+      (u.full_name ?? "").toLowerCase().includes(q)
+    );
+  });
+  const unenrolledFilteredUsers = filteredRegisteredUsers.filter(
+    (u) => !enrolledEmailSet.has(u.email.toLowerCase())
+  );
+  const allFilteredRegSelected =
+    unenrolledFilteredUsers.length > 0 &&
+    unenrolledFilteredUsers.every((u) => selectedRegIds.has(u.id));
+
+  function toggleRegOne(userId: string) {
+    setSelectedRegIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(userId)) next.delete(userId);
+      else next.add(userId);
+      return next;
+    });
+  }
+
+  function toggleSelectAllReg() {
+    if (allFilteredRegSelected) {
+      setSelectedRegIds((prev) => {
+        const next = new Set(prev);
+        unenrolledFilteredUsers.forEach((u) => next.delete(u.id));
+        return next;
+      });
+    } else {
+      setSelectedRegIds((prev) => {
+        const next = new Set(prev);
+        unenrolledFilteredUsers.forEach((u) => next.add(u.id));
+        return next;
+      });
+    }
+  }
+
+  async function enrollSelectedRegisteredUsers() {
+    const targets = registeredUsers.filter(
+      (u) => selectedRegIds.has(u.id) && !enrolledEmailSet.has(u.email.toLowerCase())
+    );
+    if (targets.length === 0) return;
+
+    setRegBusy(true);
+    const rows = targets.map((u) => ({
+      course_id: courseId,
+      email: u.email.toLowerCase(),
+      user_id: u.id
+    }));
+    const { error } = await supabase
+      .from("enrollments")
+      .upsert(rows, { onConflict: "course_id,email" });
+    setRegBusy(false);
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    setSelectedRegIds(new Set());
+    void loadAll();
+  }
+
   const previewVideoUrl = type === "video" ? normalizeVideoUrl(primaryValue) : "";
   const previewForm = type === "quiz" ? normalizeGoogleFormUrl(primaryValue) : null;
 
@@ -660,6 +747,28 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
               value={courseDuration}
               onChange={(e) => setCourseDuration(e.target.value)}
               placeholder="e.g. 6 Weeks · Self-paced"
+              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-600">
+              Start Date (Optional)
+            </label>
+            <input
+              type="date"
+              value={courseStartDate}
+              onChange={(e) => setCourseStartDate(e.target.value)}
+              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-600">
+              Finish Date (Optional)
+            </label>
+            <input
+              type="date"
+              value={courseEndDate}
+              onChange={(e) => setCourseEndDate(e.target.value)}
               className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
             />
           </div>
@@ -1050,12 +1159,12 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
           )}
         </div>
 
-        {/* Add Email(s) Bar */}
+        {/* Add Email(s) Manually Bar */}
         <form onSubmit={addEmails} className="flex flex-col gap-2 sm:flex-row">
           <input
             value={newEmailInput}
             onChange={(e) => setNewEmailInput(e.target.value)}
-            placeholder="Add email (or paste multiple separated by commas/spaces)..."
+            placeholder="Manual email invite (or paste multiple separated by commas/spaces)..."
             className="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm"
           />
           <button
@@ -1066,6 +1175,103 @@ export default function ManageCoursePage({ params }: { params: Promise<{ id: str
             + Add to Checklist
           </button>
         </form>
+
+        {/* Enroll from Registered LMS Accounts Picker */}
+        <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900">
+                Enroll from Registered LMS Accounts ({registeredUsers.length})
+              </h3>
+              <p className="text-xs text-zinc-600">
+                Search all students who created a Google account in HSTURS LMS and check the ones you want to enroll.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={enrollSelectedRegisteredUsers}
+              disabled={selectedRegIds.size === 0 || regBusy}
+              className="rounded-md bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-40"
+            >
+              {regBusy ? "Enrolling..." : `+ Enroll Selected (${selectedRegIds.size})`}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              value={regSearch}
+              onChange={(e) => setRegSearch(e.target.value)}
+              placeholder="Search registered Gmail accounts or student names..."
+              className="min-w-[240px] flex-1 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs"
+            />
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-800">
+              <input
+                type="checkbox"
+                checked={allFilteredRegSelected}
+                onChange={toggleSelectAllReg}
+                disabled={unenrolledFilteredUsers.length === 0}
+                className="h-4 w-4 rounded border-zinc-300 accent-emerald-700"
+              />
+              <span>Select All Unenrolled ({unenrolledFilteredUsers.length})</span>
+            </label>
+          </div>
+
+          <div className="max-h-60 divide-y divide-zinc-100 overflow-y-auto rounded-md border border-zinc-200 bg-white text-xs">
+            {filteredRegisteredUsers.map((u) => {
+              const alreadyEnrolled = enrolledEmailSet.has(u.email.toLowerCase());
+              const isChecked = alreadyEnrolled || selectedRegIds.has(u.id);
+              return (
+                <label
+                  key={u.id}
+                  className={`flex items-center justify-between gap-3 px-3 py-2 ${
+                    alreadyEnrolled
+                      ? "cursor-default bg-zinc-50/80 text-zinc-400"
+                      : "cursor-pointer hover:bg-emerald-50/40"
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      disabled={alreadyEnrolled}
+                      onChange={() => toggleRegOne(u.id)}
+                      className="h-4 w-4 shrink-0 rounded border-zinc-300 accent-emerald-700"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-zinc-900">{u.email}</p>
+                      {u.full_name && (
+                        <p className="truncate text-[11px] text-zinc-500">{u.full_name}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {u.role && u.role !== "student" && (
+                      <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium uppercase text-zinc-600">
+                        {u.role}
+                      </span>
+                    )}
+                    {alreadyEnrolled ? (
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                        Enrolled
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-zinc-200 px-2 py-0.5 text-[10px] text-zinc-500">
+                        Not enrolled
+                      </span>
+                    )}
+                  </div>
+                </label>
+              );
+            })}
+            {filteredRegisteredUsers.length === 0 && (
+              <p className="px-4 py-4 text-center text-xs text-zinc-500">
+                {registeredUsers.length === 0
+                  ? "No registered LMS accounts found yet (run migration-v7.sql if you haven't)."
+                  : "No registered accounts match your search."}
+              </p>
+            )}
+          </div>
+        </div>
 
         {/* Checklist Bulk Action Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5">
